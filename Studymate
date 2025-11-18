@@ -1,0 +1,79 @@
+
+!pip install --upgrade transformers torch torchvision gradio accelerate
+
+import torch
+import gradio as gr
+from transformers import (
+    AutoTokenizer,
+    AutoModelForCausalLM,
+    BlipProcessor,
+    BlipForConditionalGeneration,
+    pipeline
+)
+
+# ----------------------------------------------------
+# TEXT CHATBOT (IBM GRANITE 3.3 2B INSTRUCT)
+# ----------------------------------------------------
+model_name = "ibm-granite/granite-3.3-2b-instruct"
+
+tokenizer = AutoTokenizer.from_pretrained(model_name)
+model = AutoModelForCausalLM.from_pretrained(
+    model_name,
+    torch_dtype=torch.float16,
+    device_map="auto"
+)
+
+pipe = pipeline(
+    "text-generation",
+    model=model,
+    tokenizer=tokenizer,
+    max_new_tokens=200,
+    do_sample=True,
+    temperature=0.7
+)
+
+def chat(message, history):
+    system_prompt = "You are a helpful AI assistant."
+    prompt = f"<s><|system|>{system_prompt}<|user|>{message}<|assistant|>"
+    output = pipe(prompt)[0]["generated_text"]
+    
+    # extract only assistant part
+    if "<|assistant|>" in output:
+        output = output.split("<|assistant|>")[1].strip()
+
+    return output
+
+
+# ----------------------------------------------------
+# IMAGE CAPTION (BLIP)
+# ----------------------------------------------------
+processor = BlipProcessor.from_pretrained("Salesforce/blip-image-captioning-base")
+blip_model = BlipForConditionalGeneration.from_pretrained(
+    "Salesforce/blip-image-captioning-base"
+)
+
+def analyze(image):
+    inputs = processor(image, return_tensors="pt")
+    out = blip_model.generate(**inputs)
+    caption = processor.decode(out[0], skip_special_tokens=True)
+    return caption
+
+
+# ----------------------------------------------------
+# GRADIO UI
+# ----------------------------------------------------
+with gr.Blocks() as ui:
+    gr.Markdown("## 🔥 Granite Chat + Image Captioning App")
+
+    with gr.Tab("Chat"):
+        inp = gr.Textbox(label="Say Something:")
+        out = gr.Textbox(label="Response:")
+        btn = gr.Button("Send")
+        btn.click(chat, inp, out)
+
+    with gr.Tab("Image Analysis"):
+        img = gr.Image(type="pil")
+        res = gr.Textbox(label="Caption:")
+        gr.Button("Analyze").click(analyze, img, res)
+
+ui.launch()
